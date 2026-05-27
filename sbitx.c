@@ -80,6 +80,7 @@ static int rx_vol = 100;
 static int tx_gain = 100;
 static int tx_compress = 0;
 static double spectrum_speed = 0.3;
+static int spectrum_enabled = 1;
 static int in_tx = 0;
 static int rx_tx_ramp = 0;
 static int sidetone = 100;
@@ -225,6 +226,16 @@ void set_spectrum_speed(int speed){
 void spectrum_reset(){
 	for (int i = 0; i < MAX_BINS; i++)
 		fft_bins[i] = 0;
+}
+
+void set_spectrum_enabled(int on){
+	spectrum_enabled = on ? 1 : 0;
+	if (!spectrum_enabled)
+		spectrum_reset();
+}
+
+int get_spectrum_enabled(void){
+	return spectrum_enabled;
 }
 
 void spectrum_update(){
@@ -650,12 +661,14 @@ void rx_linear(int32_t *input_rx,  int32_t *input_mic,
 	// NOTE: the spectrum update has nothing to do with the actual
 	// signal processing. If you are not showing the spectrum or the
 	// waterfall, you can skip these steps
-	for (i = 0; i < MAX_BINS; i++)
-		__real__ fft_in[i] *= spectrum_window[i];
-	my_fftw_execute(plan_spectrum);
+	if (spectrum_enabled) {
+		for (i = 0; i < MAX_BINS; i++)
+			__real__ fft_in[i] *= spectrum_window[i];
+		my_fftw_execute(plan_spectrum);
 
-	// the spectrum display is updated
-	spectrum_update();
+		// the spectrum display is updated
+		spectrum_update();
+	}
 
 	// ... back to the actual processing, after spectrum update  
 

@@ -543,7 +543,9 @@ struct field main_controls[] = {
 		"ON/OFF", 0,0,0,COMMON_CONTROL},
 	{"#vfo", NULL, 640, 50 , 40, 40, "VFO", 1, "A", FIELD_SELECTION, FONT_FIELD_VALUE, 
 		"A/B", 0,0,0,COMMON_CONTROL},
-	{"#split", NULL, 680, 50, 40, 40, "SPLIT", 40, "OFF", FIELD_TOGGLE, FONT_FIELD_VALUE, 
+	{"#split", NULL, 680, 50, 40, 40, "SPLIT", 40, "OFF", FIELD_TOGGLE, FONT_FIELD_VALUE,
+		"ON/OFF", 0,0,0,COMMON_CONTROL},
+	{"#spec", NULL, 475, 5, 40, 40, "SPEC", 40, "ON", FIELD_TOGGLE, FONT_FIELD_VALUE,
 		"ON/OFF", 0,0,0,COMMON_CONTROL},
 
 	{ "r1:mode", NULL, 5, 5, 40, 40, "MODE", 40, "USB", FIELD_SELECTION, FONT_FIELD_VALUE, 
@@ -1829,7 +1831,18 @@ void draw_waterfall(struct field *f, cairo_t *gfx){
 		draw_tx_meters(f, gfx);
 		return;
 	}
-	memmove(waterfall_map + f->width * 3, waterfall_map, 
+
+	if (!get_spectrum_enabled()){
+		cairo_set_source_rgb(gfx, 0, 0, 0);
+		cairo_rectangle(gfx, f->x, f->y, f->width, f->height);
+		cairo_fill(gfx);
+		// Clear the cached waterfall buffer so a resumed display
+		// doesn't show stale rows below the new ones.
+		memset(waterfall_map, 0, f->width * f->height * 3);
+		return;
+	}
+
+	memmove(waterfall_map + f->width * 3, waterfall_map,
 		f->width * (f->height - 1) * 3);
 
 	int index = 0;
@@ -1994,6 +2007,14 @@ void draw_spectrum(struct field *f_spectrum, cairo_t *gfx){
 
 	if (in_tx){
 		draw_modulation(f_spectrum, gfx);
+		return;
+	}
+
+	if (!get_spectrum_enabled()){
+		cairo_set_source_rgb(gfx, 0, 0, 0);
+		cairo_rectangle(gfx, f_spectrum->x, f_spectrum->y,
+			f_spectrum->width, f_spectrum->height);
+		cairo_fill(gfx);
 		return;
 	}
 
@@ -2344,6 +2365,7 @@ static void layout_ui(){
 
 	field_move("STEP", x2-245, 5, 40, 40);
 	field_move("RIT", x2-285, 5, 40, 40);
+	field_move("SPEC", x2-325, 5, 40, 40);
 	field_move("SPLIT", x2-285, 50, 40, 40);
 	field_move("VFO", x2-245, 50, 40, 40);
 	field_move("SPAN", x2-205, 50, 40, 40);
@@ -3931,6 +3953,13 @@ void web_get_spectrum(char *buff){
         buff[j++] = ' ';
     }
   }
+  else if (!get_spectrum_enabled()){
+    // spectrum/waterfall processing is off — send a blank payload
+    // so the web client renders a blank row instead of stale data.
+    strcpy(buff, "RX ");
+    for (int i = starting_bin; i <= ending_bin; i++)
+      buff[j++] = ' ';
+  }
   else{
     strcpy(buff, "RX ");
     for (int i = starting_bin; i <= ending_bin; i++){
@@ -4027,6 +4056,15 @@ void remote_get_spectrum(char *buff){
 			j++;
     }
   }
+  else if (!get_spectrum_enabled()){
+		// spectrum/waterfall processing is off — send a blank row so the
+		// front-panel waterfall scrolls to black instead of repeating the
+		// last (stale) row forever.
+		strcpy(buff, "IN_TX 0\nWF ");
+		j = strlen(buff);
+		for (int k = 0; k < 250; k++)
+			buff[j++] = ' ';
+	}
   else{
 		strcpy(buff, "IN_TX 0\nWF ");
 		j = strlen(buff);
@@ -4624,10 +4662,13 @@ void do_control_action(char *cmd){
 	else if (!strncmp(request, "SPLIT", 5)){
 		char response[100];
 		struct field *freq = get_field("r1:freq");
-		update_field(get_field("r1:freq"));	
+		update_field(get_field("r1:freq"));
 		if (!strcmp(get_field("#vfo")->value, "B"))
 			set_field("#vfo", "A");
 		set_operating_freq(atoi(freq->value), response);
+	}
+	else if (!strncmp(request, "SPEC ", 5)){
+		set_spectrum_enabled(!strcmp(request + 5, "ON"));
 	}
 	else if (!strcmp(request, "VFO B")){
 		struct field *f = get_field("r1:freq");
@@ -5210,6 +5251,8 @@ int main( int argc, char* argv[] ) {
 	field_set("KBD", "OFF");
 	if (!strcmp(field_str("TUNE"), "ON"))
 		field_set("TUNE", "OFF");
+	// SPEC always starts ON regardless of what may have been persisted
+	field_set("SPEC", "ON");
 
 	// you don't want to save the recently loaded settings
 	settings_updated = 0;

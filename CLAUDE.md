@@ -9,11 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Build
 
 ```bash
-./build sbitx        # Build the main application
-./build              # Defaults to sbitx target
+make                 # Build the main application (preferred)
+./build sbitx        # Alternative build script (requires explicit target)
 ```
 
-The build script creates `audio/`, `data/`, and `web/` directories, initializes the SQLite logbook if absent, then compiles all `.c` files and links against wiringPi, ALSA, FFTW3, FFTW3f, pthreads, ncurses, sqlite3, and GTK3.
+Both approaches create `audio/`, `data/`, and `web/` directories, initialize the SQLite logbook if absent, then compile all `.c` files and link against wiringPi, ALSA, FFTW3, FFTW3f, pthreads, ncurses, sqlite3, and GTK3.
 
 To rebuild the FT8 codec library (`ft8_lib/libft8.a`):
 
@@ -29,6 +29,15 @@ Run FT8 codec unit tests:
 cd ft8_lib
 make run_tests
 ```
+
+## v2 Hardware Platform
+
+The zBitx v2 splits responsibilities across two boards:
+
+- **Main processor — Raspberry Pi Zero 2 W**: runs Linux and the `sbitx` C app from this repo. All SDR DSP (FFT, demod, mod), ALSA audio I/O, GTK touchscreen UI, hamlib, web server, FT8 decoder, and logbook live here.
+- **Display controller — Raspberry Pi Pico (RP2040)**: drives the TFT, encoders, and buttons on the front panel. Source at `/Users/johnoneal/Documents/projects/zbitxv2-front-panel`. The files use the `.ino` extension because the build uses the arduino-pico core (Earle Philhower's RP2040 Arduino core), but the target is a Pico, **not** an Arduino board. Firmware ships as `zbitx_front_panel_v2.ino.uf2` and is flashed by booting the Pico as USB mass storage (power on with the tuning knob held).
+
+In v1, the front panel communicated over I2C, causing audio chug and CW keying delays. In v2, the Pi Zero's WiFi runs simultaneously as an access point (SSID `zbitx`) and a regular WiFi client; the Pico connects to the Zero over WiFi.
 
 ## Architecture
 
@@ -64,6 +73,8 @@ Key files:
 - `sdr_ui.h` — UI function declarations, version constant, font/color definitions
 - `main_ui.ini` — Declarative UI field definitions (loaded at runtime)
 
+The GUI is built around a single `struct field` control type (defined in `how_gui_is_organized.txt`). Every on-screen element — frequency, mode, gain, buttons — is a `field` with `x/y/width/height`, a `value_type` (`NUMBER`, `SELECTION`, `TEXT`, `TOGGLE`, `BUTTON`), and a `cmd` string. When the user interacts with a field, `do_cmd("cmd=value")` is called. Commands with a `#` prefix (e.g. `#wpm=12`) are intercepted in `do_cmd()` before being forwarded to `sdr_request()` in `sbitx.c`. All rendering uses only `draw_text()`, `fill_rect()`, and `rect()` — no native widget toolkit controls.
+
 ### Connectivity
 
 - `webserver.c` + `mongoose.c` — Embedded HTTP/WebSocket server on port 8080 (port 80 via iptables redirect)
@@ -90,6 +101,16 @@ Enable at boot via `/etc/rc.local`:
 ```bash
 sudo modprobe snd-aloop enable=1,1,1 index=1,2,3
 ```
+
+## Coding Conventions
+
+From `coding_convention.txt`:
+- `snake_case` for all function and variable names
+- Prefer `static` variables to limit scope to file/function; avoid globals
+- Opening brace on the same line (K&R style) — keeps code compact for the 800×480 display
+- New modules start as standalone C programs with their own `main()` for testing; comment out `main()` when integrating
+- Debug output via `printf`, commented out before merging to production
+- Favor simple readable code over clever/efficient code
 
 ## Runtime
 

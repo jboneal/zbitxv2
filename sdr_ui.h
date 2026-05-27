@@ -7,6 +7,8 @@ int field_set(const char *label, const char *new_value);
 int get_field_value(char *id, char *value);
 int get_field_value_by_label(char *label, char *value);
 extern int spectrum_plot[];
+void set_spectrum_enabled(int on);
+int get_spectrum_enabled(void);
 void remote_execute(char *command);
 void remote_start_thread();
 int remote_update_field(int i, char *text);
